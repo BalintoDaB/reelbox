@@ -14,9 +14,29 @@ final class Player {
         let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         player.allowsExternalPlayback = true
         player.usesExternalPlaybackWhileExternalScreenIsActive = true
+
         let screen = AVPlayerViewController()
         screen.player = player
         screen.allowsPictureInPicturePlayback = false
+        screen.showsPlaybackControls = true
+
+        // AVPlayerViewController's AirPlay control is not consistently visible for every
+        // embedded stream. Add the system route picker explicitly to the player overlay.
+        if let overlay = screen.contentOverlayView {
+            let routePicker = AVRoutePickerView()
+            routePicker.translatesAutoresizingMaskIntoConstraints = false
+            routePicker.tintColor = .white
+            routePicker.activeTintColor = .systemOrange
+            routePicker.prioritizesVideoDevices = true
+            routePicker.accessibilityLabel = "AirPlay"
+            overlay.addSubview(routePicker)
+            NSLayoutConstraint.activate([
+                routePicker.topAnchor.constraint(equalTo: overlay.safeAreaLayoutGuide.topAnchor, constant: 12),
+                routePicker.trailingAnchor.constraint(equalTo: overlay.safeAreaLayoutGuide.trailingAnchor, constant: -12),
+                routePicker.widthAnchor.constraint(equalToConstant: 44),
+                routePicker.heightAnchor.constraint(equalToConstant: 44)
+            ])
+        }
 
         let saved = Store.shared.records[item.key]
         if let saved, saved.position > 5, saved.fraction < 0.95 {

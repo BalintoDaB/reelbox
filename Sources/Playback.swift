@@ -1,9 +1,11 @@
 import AVKit
+import MediaPlayer
 import UIKit
 
 final class Player {
     static let shared = Player()
     private var timer: Timer?
+    private var playbackID = UUID()
 
     func play(_ item: Item, asset: AVURLAsset) {
         guard var top = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first?.rootViewController else { return }
@@ -42,18 +44,39 @@ final class Player {
         if let saved, saved.position > 5, saved.fraction < 0.95 {
             player.seek(to: CMTime(seconds: saved.position, preferredTimescale: 600))
         }
+
+        // Publish Now Playing metadata so iOS Control Center, the Lock Screen and
+        // AirPlay surfaces show the selected movie/episode instead of "Not Playing".
+        playbackID = UUID()
+        let currentPlaybackID = playbackID
+        updateNowPlaying(item: item, player: player, artwork: nil)
+        if let posterURL = item.media.poster {
+            URLSession.shared.dataTask(with: posterURL) { [weak self, weak player] data, _, _ in
+                guard let self, self.playbackID == currentPlaybackID,
+                      let data, let image = UIImage(data: data), let player else { return }
+                DispatchQueue.main.async {
+                    guard self.playbackID == currentPlaybackID else { return }
+                    self.updateNowPlaying(item: item, player: player, artwork: image)
+                }
+            }.resume()
+        }
+
         top.present(screen, animated: true) { player.play() }
 
         var last = Date()
         var pending = 0.0
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak screen] timer in
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self, weak screen] timer in
+            guard let self else { timer.invalidate(); return }
             let now = Date()
             if player.timeControlStatus == .playing { pending += min(now.timeIntervalSince(last), 2) }
             last = now
             let closed = screen == nil || screen?.presentingViewController == nil || screen?.isBeingDismissed == true
             let position = player.currentTime().seconds
             let duration = player.currentItem?.duration.seconds ?? 0
+            if position.isFinite, position >= 0 {
+                self.updateNowPlaying(item: item, player: player, artwork: nil, preserveArtwork: true)
+            }
             if position.isFinite, position > 1 {
                 Store.shared.update(item) {
                     $0.position = position
@@ -66,8 +89,37 @@ final class Player {
             if closed {
                 player.pause()
                 timer.invalidate()
+                if self.playbackID == currentPlaybackID {
+                    MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+                    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                }
             }
         }
+    }
+
+    private func updateNowPlaying(item: Item, player: AVPlayer, artwork: UIImage?, preserveArtwork: Bool = false) {
+        var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+        info[MPMediaItemPropertyTitle] = item.label
+        info[MPMediaItemPropertyAlbumTitle] = item.media.label
+        info[MPMediaItemPropertyArtist] = "Reelbox"
+        info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.video.rawValue
+        info[MPNowPlayingInfoPropertyIsLiveStream] = false
+
+        let duration = player.currentItem?.duration.seconds ?? 0
+        if duration.isFinite, duration > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = duration
+        }
+        let elapsed = player.currentTime().seconds
+        if elapsed.isFinite, elapsed >= 0 {
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed
+        }
+        info[MPNowPlayingInfoPropertyPlaybackRate] = player.rate
+        if let artwork {
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: artwork.size) { _ in artwork }
+        } else if !preserveArtwork {
+            info.removeValue(forKey: MPMediaItemPropertyArtwork)
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 }
 

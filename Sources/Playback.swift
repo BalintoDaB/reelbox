@@ -5,13 +5,13 @@ final class Player {
     static let shared = Player()
     private var timer: Timer?
 
-    func play(_ item: Item, url: URL) {
+    func play(_ item: Item, asset: AVURLAsset) {
         guard var top = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first?.rootViewController else { return }
         while let next = top.presentedViewController { top = next }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
 
-        let player = AVPlayer(url: url)
+        let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         player.allowsExternalPlayback = true
         player.usesExternalPlaybackWhileExternalScreenIsActive = true
         let screen = AVPlayerViewController()
@@ -70,10 +70,13 @@ final class Downloads: NSObject, URLSessionDownloadDelegate, AVAssetDownloadDele
         Store.shared.update(item) { $0.updated = Date() }
         let task: URLSessionTask
         if stream.hls {
-            let config = AVAssetDownloadConfiguration(asset: AVURLAsset(url: stream.url), title: item.label)
+            let config = AVAssetDownloadConfiguration(asset: stream.asset, title: item.label)
             task = hls.makeAssetDownloadTask(downloadConfiguration: config)
         } else {
-            task = files.downloadTask(with: stream.url)
+            var request = URLRequest(url: stream.url)
+            for (field, value) in stream.headers { request.setValue(value, forHTTPHeaderField: field) }
+            stream.cookies.forEach { HTTPCookieStorage.shared.setCookie($0) }
+            task = files.downloadTask(with: request)
         }
         task.taskDescription = item.key
         watch(task)

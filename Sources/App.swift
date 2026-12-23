@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 
 @main struct ReelboxApp: App {
     @State private var store = Store.shared
@@ -189,17 +190,17 @@ struct ItemRow: View {
     }
     private func open(download: Bool) {
         if !download, let local = store.records[item.key]?.localURL {
-            Player.shared.play(item, url: local)
+            Player.shared.play(item, asset: AVURLAsset(url: local))
             return
         }
         busy = true
         Task { @MainActor in
             defer { busy = false }
             guard let stream = await Resolver.resolve(item) else {
-                store.message = store.links.isEmpty ? "Add a source link in Settings first." : "None of your links returned a playable stream."
+                store.message = store.sources.isEmpty ? "Add a source in Settings first." : "None of your sources returned a playable stream."
                 return
             }
-            if download { Downloads.shared.start(item, stream) } else { Player.shared.play(item, url: stream.url) }
+            if download { Downloads.shared.start(item, stream) } else { Player.shared.play(item, asset: stream.asset) }
         }
     }
 }
@@ -222,7 +223,6 @@ struct DownloadsView: View {
 
 struct SettingsView: View {
     @Environment(Store.self) private var store
-    @State private var link = ""
     var body: some View {
         @Bindable var store = store
         Form {
@@ -230,21 +230,16 @@ struct SettingsView: View {
                 SecureField("API key or read access token", text: $store.tmdbKey)
                 Text("This product uses the TMDB API but is not endorsed or certified by TMDB.").font(.caption).foregroundStyle(.secondary)
             }
-            Section {
-                ForEach(store.links, id: \.self) { Text($0).font(.callout.monospaced()) }
-                    .onDelete { store.links.remove(atOffsets: $0) }
-                    .onMove { store.links.move(fromOffsets: $0, toOffset: $1) }
-                TextField("https://example.com/{id}", text: $link)
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button("Add link") {
-                    let value = link.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !value.isEmpty, !store.links.contains(value) { store.links.append(value) }
-                    link = ""
+            Section("Sources (tried in order)") {
+                ForEach($store.sources) { $source in
+                    NavigationLink { SourceEditor(source: $source) } label: {
+                        let text = source.movie.isEmpty ? source.series : source.movie
+                        Text(text.isEmpty ? "New source" : text).font(.callout.monospaced()).lineLimit(1)
+                    }
                 }
-            } header: {
-                Text("Source links (tried in order)")
-            } footer: {
-                Text("The TMDB ID is added to the end (series: /id/season/episode), or use {id}, {season}, {episode}.")
+                .onDelete { store.sources.remove(atOffsets: $0) }
+                .onMove { store.sources.move(fromOffsets: $0, toOffset: $1) }
+                Button("Add source") { store.sources.append(Source()) }
             }
             Section("Stats") {
                 LabeledContent("Total watch time", value: time(store.records.values.reduce(0) { $0 + $1.watched }))
@@ -252,5 +247,27 @@ struct SettingsView: View {
         }
         .navigationTitle("Settings")
         .toolbar { EditButton() }
+    }
+}
+
+struct SourceEditor: View {
+    @Binding var source: Source
+    private let sample = Media(id: 1399, media_type: "tv")
+    var body: some View {
+        Form {
+            field("Movie URL", $source.movie, "https://example.com/movie/{id}", Item(media: sample))
+            field("Series URL", $source.series, "https://example.com/tv?id={id}&s={season}&e={episode}", Item(media: sample, season: 1, episode: 2))
+            Text("Put {id} (TMDB ID), {season} and {episode} anywhere in the URL.").font(.caption).foregroundStyle(.secondary)
+        }
+        .navigationTitle("Source")
+    }
+    private func field(_ title: String, _ text: Binding<String>, _ hint: String, _ item: Item) -> some View {
+        Section(title) {
+            TextField(hint, text: text, axis: .vertical)
+                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+            if let url = Resolver.link(text.wrappedValue, item) {
+                Text("Preview: \(url.absoluteString)").font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 }

@@ -45,6 +45,12 @@ struct Record: Codable, Identifiable {
     }
 }
 
+struct Source: Codable, Identifiable {
+    var id = UUID()
+    var movie = ""
+    var series = ""
+}
+
 @Observable final class Store {
     static let shared = Store()
     private(set) var records: [String: Record] = [:]
@@ -53,14 +59,25 @@ struct Record: Codable, Identifiable {
     var tmdbKey = UserDefaults.standard.string(forKey: "tmdbKey") ?? "" {
         didSet { UserDefaults.standard.set(tmdbKey, forKey: "tmdbKey") }
     }
-    var links = UserDefaults.standard.stringArray(forKey: "links") ?? [] {
-        didSet { UserDefaults.standard.set(links, forKey: "links") }
+    var sources = Store.loadSources() {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(sources), forKey: "sources") }
     }
     private let db = URL.documentsDirectory.appendingPathComponent("library.json")
 
     init() {
         if let data = try? Data(contentsOf: db), let saved = try? JSONDecoder().decode([String: Record].self, from: data) {
             records = saved
+        }
+    }
+
+    private static func loadSources() -> [Source] {
+        if let data = UserDefaults.standard.data(forKey: "sources"),
+           let saved = try? JSONDecoder().decode([Source].self, from: data) { return saved }
+        // Convert links saved by version 1.0.
+        return (UserDefaults.standard.stringArray(forKey: "links") ?? []).map { link in
+            if link.contains("{id}") { return Source(movie: link, series: link) }
+            let base = link.hasSuffix("/") ? String(link.dropLast()) : link
+            return Source(movie: base + "/{id}", series: base + "/{id}/{season}/{episode}")
         }
     }
 
@@ -98,31 +115,35 @@ enum TMDB {
     }
 }
 
-struct Stream { let url: URL; let hls: Bool }
+struct Stream {
+    let url: URL
+    let hls: Bool
+    var headers: [String: String] = [:]
+    var cookies: [HTTPCookie] = []
+    var asset: AVURLAsset {
+        var options: [String: Any] = [AVURLAssetHTTPCookiesKey: cookies]
+        if !headers.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = headers }
+        return AVURLAsset(url: url, options: options)
+    }
+}
 
 enum Resolver {
     static func link(_ template: String, _ item: Item) -> URL? {
         var s = template.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.isEmpty { return nil }
         if !s.contains("://") { s = "https://" + s }
-        let season = item.season.map(String.init) ?? ""
-        let episode = item.episode.map(String.init) ?? ""
-        if s.contains("{id}") {
-            s = s.replacingOccurrences(of: "{id}", with: String(item.media.id))
-                .replacingOccurrences(of: "{season}", with: season)
-                .replacingOccurrences(of: "{episode}", with: episode)
-        } else {
-            while s.hasSuffix("/") { s.removeLast() }
-            s += "/\(item.media.id)"
-            if item.season != nil { s += "/\(season)/\(episode)" }
-        }
+        s = s.replacingOccurrences(of: "{id}", with: String(item.media.id))
+            .replacingOccurrences(of: "{season}", with: item.season.map(String.init) ?? "")
+            .replacingOccurrences(of: "{episode}", with: item.episode.map(String.init) ?? "")
         return URL(string: s)
     }
 
-    /// Tries each link in order and returns the first one that actually plays.
+    /// Tries each source in order and returns the first one that actually plays.
     static func resolve(_ item: Item) async -> Stream? {
-        for template in Store.shared.links {
-            guard let url = link(template, item), let stream = try? await probe(url),
-                  (try? await AVURLAsset(url: stream.url).load(.isPlayable)) == true else { continue }
+        for source in Store.shared.sources {
+            guard let url = link(item.season == nil ? source.movie : source.series, item),
+                  let stream = try? await probe(url),
+                  (try? await stream.asset.load(.isPlayable)) == true else { continue }
             return stream
         }
         return nil
@@ -133,9 +154,11 @@ enum Resolver {
         request.setValue("bytes=0-65535", forHTTPHeaderField: "Range")
         let (bytes, response) = try await URLSession.shared.bytes(for: request)
         defer { bytes.task.cancel() }
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+        guard let http = response as? HTTPURLResponse else { return nil }
         let type = (http.mimeType ?? "").lowercased()
         let final = http.url ?? url
+        if type.contains("html") { return await WebExtractor().extract(url) }
+        guard (200..<300).contains(http.statusCode) else { return nil }
         if type.contains("mpegurl") || final.pathExtension == "m3u8" { return Stream(url: final, hls: true) }
         if type.hasPrefix("video/") || ["mp4", "m4v", "mov"].contains(final.pathExtension) { return Stream(url: final, hls: false) }
         var data = Data()
@@ -159,7 +182,7 @@ enum Resolver {
         }
         if let list = json as? [Any] { return list.lazy.compactMap { find($0) }.first }
         if let dict = json as? [String: Any] {
-            for key in ["url", "stream", "file"] {
+            for key in ["url", "stream", "file", "embed"] {
                 if let s = dict[key] as? String, s.hasPrefix("http") { return s }
             }
             return dict.keys.sorted().lazy.compactMap { find(dict[$0]!) }.first

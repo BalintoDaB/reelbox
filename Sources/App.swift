@@ -1,6 +1,8 @@
 import SwiftUI
 import AVFoundation
 
+let amber = Color(red: 1, green: 0.62, blue: 0.18)
+
 @main struct ReelboxApp: App {
     @State private var store = Store.shared
     init() { Downloads.shared.restore() }
@@ -14,9 +16,30 @@ import AVFoundation
             }
             .environment(store)
             .preferredColorScheme(.dark)
-            .tint(.orange)
+            .tint(amber)
             .alert(store.message ?? "", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {}
         }
+    }
+}
+
+/// Blurred artwork that lights the screen behind the content.
+struct Ambient: View {
+    let url: URL?
+    var body: some View {
+        Color.black
+            .overlay {
+                AsyncImage(url: url, transaction: Transaction(animation: .smooth(duration: 0.8))) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill().blur(radius: 50).opacity(0.6).transition(.opacity)
+                    }
+                }
+                .id(url)
+                .transition(.opacity)
+            }
+            .clipped()
+            .overlay(LinearGradient(colors: [.clear, .black], startPoint: .center, endPoint: .bottom))
+            .ignoresSafeArea()
+            .animation(.smooth(duration: 0.8), value: url)
     }
 }
 
@@ -26,74 +49,171 @@ struct Poster: View {
         Color.white.opacity(0.08)
             .aspectRatio(2/3, contentMode: .fit)
             .overlay {
-                AsyncImage(url: media.poster) { $0.resizable().scaledToFill() } placeholder: { Image(systemName: "film") }
+                AsyncImage(url: media.poster, transaction: Transaction(animation: .easeOut)) { phase in
+                    if let image = phase.image { image.resizable().scaledToFill() }
+                    else { Image(systemName: "film").foregroundStyle(.secondary) }
+                }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.18)))
+    }
+}
+
+struct Press: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(.spring(response: 0.3, dampingFraction: 0.6), value: configuration.isPressed)
+    }
+}
+
+/// A link that zooms its artwork into the detail screen.
+struct MediaLink<Content: View>: View {
+    let media: Media
+    @ViewBuilder let content: Content
+    @Namespace private var space
+    var body: some View {
+        NavigationLink {
+            DetailView(media: media).navigationTransition(.zoom(sourceID: media.id, in: space))
+        } label: {
+            content.matchedTransitionSource(id: media.id, in: space)
+        }
+        .buttonStyle(Press())
     }
 }
 
 struct MediaGrid: View {
     let items: [Media]
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 105), spacing: 12, alignment: .top)], spacing: 18) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 105), spacing: 14, alignment: .top)], spacing: 20) {
             ForEach(items, id: \.self) { media in
-                NavigationLink { DetailView(media: media) } label: {
+                MediaLink(media: media) {
                     VStack(alignment: .leading) {
                         Poster(media: media)
-                        Text(media.label).font(.caption).lineLimit(1)
+                        Text(media.label).font(.caption.weight(.semibold)).lineLimit(1)
                         Text(media.year).font(.caption2).foregroundStyle(.secondary)
                     }
                 }
-                .buttonStyle(.plain)
+                .scrollTransition { view, phase in
+                    view.opacity(phase.isIdentity ? 1 : 0.4).scaleEffect(phase.isIdentity ? 1 : 0.9)
+                }
             }
         }
         .padding(.horizontal)
     }
 }
 
+/// The floating cover carousel: side posters tilt away and the centre one hovers.
+struct Carousel: View {
+    let items: [Media]
+    @Binding var focus: Media?
+    @State private var width: CGFloat = 390
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        let card = min(width * 0.58, 260)
+        let lift: CGFloat = reduceMotion ? 0 : 6
+        VStack(spacing: 4) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: -8) {
+                    ForEach(items, id: \.self) { media in
+                        MediaLink(media: media) {
+                            Poster(media: media)
+                                .shadow(color: amber.opacity(focus == media ? 0.45 : 0), radius: 24)
+                                .shadow(color: .black.opacity(0.6), radius: 18, y: 16)
+                        }
+                        .frame(width: card)
+                        .scrollTransition(.interactive, axis: .horizontal) { view, phase in
+                            view.scaleEffect(1 - abs(phase.value) * 0.2)
+                                .rotation3DEffect(.degrees(phase.value * -38), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
+                                .brightness(-abs(phase.value) * 0.25)
+                        }
+                        .zIndex(focus == media ? 1 : 0)
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.vertical, 28)
+            }
+            .frame(height: card * 1.5 + 56)
+            .contentMargins(.horizontal, max((width - card) / 2, 0), for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $focus)
+            .scrollClipDisabled()
+            .phaseAnimator([false, true]) { view, up in
+                view.offset(y: up ? -lift : lift)
+            } animation: { _ in .easeInOut(duration: 2.6) }
+
+            Text(focus?.label ?? " ")
+                .font(.title2.weight(.heavy)).fontWidth(.expanded)
+                .lineLimit(1).contentTransition(.numericText())
+            Text(focus?.year ?? " ").foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 0)
+        .animation(.snappy, value: focus)
+        .sensoryFeedback(.selection, trigger: focus)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+}
+
+struct Heading: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.title3.bold()).fontWidth(.expanded).padding(.horizontal)
+    }
+}
+
 struct HomeView: View {
     @Environment(Store.self) private var store
     @State private var trending: [Media] = []
+    @State private var focus: Media?
     @State private var error = false
     private var resume: [Record] {
         store.records.values.filter { $0.position > 5 && $0.fraction < 0.95 }.sorted { $0.updated > $1.updated }
     }
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 18) {
+                if store.tmdbKey.isEmpty || error {
+                    ContentUnavailableView("Add your TMDB key", systemImage: "key", description: Text("Paste a valid key in Settings, then pull to refresh."))
+                }
+                if !trending.isEmpty {
+                    Carousel(items: Array(trending.prefix(8)), focus: $focus)
+                }
                 if !resume.isEmpty {
-                    Text("Continue Watching").font(.title3.bold()).padding(.horizontal)
+                    Heading(text: "Continue watching")
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 12) {
+                        HStack(alignment: .top, spacing: 14) {
                             ForEach(resume) { record in
-                                NavigationLink { DetailView(media: record.item.media) } label: {
-                                    VStack {
+                                MediaLink(media: record.item.media) {
+                                    VStack(spacing: 6) {
                                         Poster(media: record.item.media)
                                         ProgressView(value: record.fraction)
                                         Text(record.item.label).font(.caption).lineLimit(1)
                                     }
                                     .frame(width: 120)
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
                         .padding(.horizontal)
                     }
                 }
-                Text("Trending").font(.title3.bold()).padding(.horizontal)
-                if store.tmdbKey.isEmpty || error {
-                    Text("Add a valid TMDB key in Settings, then pull to refresh.").foregroundStyle(.secondary).padding(.horizontal)
+                if trending.count > 8 {
+                    Heading(text: "Trending this week")
+                    MediaGrid(items: Array(trending.dropFirst(8)))
                 }
-                MediaGrid(items: trending)
             }
         }
+        .background { Ambient(url: focus?.poster) }
         .navigationTitle("Reelbox")
         .task(id: store.tmdbKey) { await load() }
         .refreshable { await load() }
     }
     private func load() async {
         guard !store.tmdbKey.isEmpty else { return }
-        do { trending = try await TMDB.list("trending/all/week"); error = false } catch { self.error = true }
+        do {
+            trending = try await TMDB.list("trending/all/week")
+            error = false
+            if focus == nil { focus = trending.dropFirst().first }
+        } catch { self.error = true }
     }
 }
 
@@ -102,13 +222,16 @@ struct SearchView: View {
     @State private var results: [Media] = []
     var body: some View {
         ScrollView { MediaGrid(items: results) }
+            .background { Ambient(url: results.first?.poster) }
             .navigationTitle("Search")
             .searchable(text: $query, prompt: "Movies and series")
             .task(id: query) {
                 guard !query.isEmpty else { results = []; return }
                 try? await Task.sleep(for: .milliseconds(350))
                 guard !Task.isCancelled else { return }
-                if let found = try? await TMDB.list("search/multi", query: ["query": query]) { results = found }
+                if let found = try? await TMDB.list("search/multi", query: ["query": query]) {
+                    withAnimation(.smooth) { results = found }
+                }
             }
     }
 }
@@ -119,23 +242,31 @@ struct DetailView: View {
     @State private var season: Int?
     @State private var episodes: [Episode] = []
     var body: some View {
-        List {
-            Section {
-                Poster(media: media).frame(maxHeight: 280).frame(maxWidth: .infinity)
-                Text(media.overview ?? "").foregroundStyle(.secondary)
-                if media.kind == "movie" { ItemRow(item: Item(media: media), title: "Movie") }
-            }
-            if media.kind == "tv" {
-                Picker("Season", selection: $season) {
-                    ForEach(seasons, id: \.self) { Text($0.name).tag(Int?.some($0.season_number)) }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                Poster(media: media)
+                    .frame(height: 330)
+                    .shadow(color: amber.opacity(0.35), radius: 30, y: 12)
+                    .frame(maxWidth: .infinity)
+                Text(media.label).font(.title.weight(.heavy)).fontWidth(.expanded)
+                Text(media.year).foregroundStyle(.secondary)
+                Text(media.overview ?? "").foregroundStyle(.white.opacity(0.8))
+                if media.kind == "movie" {
+                    card(ItemRow(item: Item(media: media), title: "Play movie"))
+                } else {
+                    Picker("Season", selection: $season) {
+                        ForEach(seasons, id: \.self) { Text($0.name).tag(Int?.some($0.season_number)) }
+                    }
+                    .buttonStyle(.glass)
+                    ForEach(episodes, id: \.self) { episode in
+                        card(ItemRow(item: Item(media: media, season: season, episode: episode.episode_number),
+                                     title: "\(episode.episode_number). \(episode.name)"))
+                    }
                 }
-                ForEach(episodes, id: \.self) { episode in
-                    ItemRow(item: Item(media: media, season: season, episode: episode.episode_number),
-                            title: "\(episode.episode_number). \(episode.name)")
-                }
             }
+            .padding()
         }
-        .navigationTitle(media.label)
+        .background { Ambient(url: media.poster) }
         .navigationBarTitleDisplayMode(.inline)
         .task {
             guard media.kind == "tv", seasons.isEmpty,
@@ -146,8 +277,11 @@ struct DetailView: View {
         .task(id: season) {
             episodes = []
             guard let season, let detail: SeasonDetail = try? await TMDB.get("tv/\(media.id)/season/\(season)") else { return }
-            episodes = detail.episodes
+            withAnimation(.smooth) { episodes = detail.episodes }
         }
+    }
+    private func card(_ row: ItemRow) -> some View {
+        row.padding(16).glassEffect(.regular, in: .rect(cornerRadius: 22))
     }
 }
 
@@ -161,12 +295,12 @@ struct ItemRow: View {
         HStack {
             Button { open(download: false) } label: {
                 HStack {
-                    Image(systemName: "play.circle.fill").font(.title2)
+                    Image(systemName: "play.circle.fill").font(.largeTitle)
                     VStack(alignment: .leading) {
                         Text(title).foregroundStyle(.primary)
                         if let record, record.position > 5 {
                             ProgressView(value: record.fraction)
-                            Text("Resume at \(time(record.position)) · watched \(time(record.watched))")
+                            Text("Resume at \(time(record.position)), watched \(time(record.watched))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -200,7 +334,11 @@ struct ItemRow: View {
                 store.message = store.sources.isEmpty ? "Add a source in Settings first." : "None of your sources returned a playable stream."
                 return
             }
-            if download { Downloads.shared.start(item, stream) } else { Player.shared.play(item, asset: stream.asset) }
+            if download {
+                Downloads.shared.start(item, stream)
+            } else {
+                Player.shared.play(item, asset: await CastProxy.shared.asset(for: stream))
+            }
         }
     }
 }

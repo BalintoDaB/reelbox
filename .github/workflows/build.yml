@@ -2,6 +2,7 @@ name: Build IPA
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: write
@@ -25,6 +26,7 @@ jobs:
           name: Reelbox-ipa
           path: Reelbox.ipa
       - name: Publish release
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "build-${{ github.run_number }}" Reelbox.ipa --title "Build ${{ github.run_number }}" --notes "Unsigned IPA" --latest

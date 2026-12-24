@@ -59,12 +59,15 @@ struct ShelfRow: View {
             if items.isEmpty {
                 Color.clear.frame(height: 1)
             } else {
-                HStack {
-                    Heading(text: shelf.title)
-                    Spacer()
-                    NavigationLink("See all") { ShelfGrid(shelf: shelf) }
-                        .font(.subheadline).padding(.trailing)
+                // The heading itself opens the full list.
+                NavigationLink { ShelfGrid(shelf: shelf) } label: {
+                    HStack(spacing: 0) {
+                        Heading(text: shelf.title)
+                        Image(systemName: "chevron.right").font(.subheadline.bold())
+                            .foregroundStyle(.secondary).padding(.leading, -10)
+                    }
                 }
+                .buttonStyle(.plain)
                 PosterRow(items: items)
             }
         }
@@ -105,10 +108,40 @@ struct ShelfGrid: View {
     }
 }
 
+/// A genre shown as artwork from one of its popular titles.
+struct GenreTile: View {
+    let shelf: Shelf
+    @State private var art: URL?
+    var body: some View {
+        NavigationLink { ShelfGrid(shelf: shelf) } label: {
+            Color.white.opacity(0.08)
+                .frame(width: 160, height: 100)
+                .overlay {
+                    AsyncImage(url: art, transaction: Transaction(animation: .easeOut)) { phase in
+                        if let image = phase.image { image.resizable().scaledToFill() }
+                    }
+                }
+                .overlay(LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
+                .overlay(alignment: .bottomLeading) {
+                    Text(shelf.title).font(.headline).fontWidth(.expanded).lineLimit(1)
+                        .minimumScaleFactor(0.7).padding(10)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 20))
+                .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.white.opacity(0.18)))
+        }
+        .buttonStyle(Press())
+        .task(id: shelf) {
+            let found = (try? await TMDB.list(shelf.path, query: shelf.query)) ?? []
+            art = found.filter { $0.poster != nil }.randomElement()?.poster
+        }
+    }
+}
+
 struct DiscoverView: View {
     @Environment(Store.self) private var store
     @State private var kind = "movie"
     @State private var surprise: Media?
+    @State private var picked: Shelf?
     @State private var rolling = false
 
     private var isMovie: Bool { kind == "movie" }
@@ -122,7 +155,6 @@ struct DiscoverView: View {
     private var shelves: [Shelf] {
         let tomorrow = Date.now.addingTimeInterval(86400).formatted(.iso8601.year().month().day())
         return [
-            Shelf(title: "Popular now", path: "\(kind)/popular"),
             Shelf(title: isMovie ? "In cinemas" : "On the air", path: isMovie ? "movie/now_playing" : "tv/on_the_air"),
             find("Hidden gems", ["sort_by": "vote_average.desc", "vote_average.gte": "7.3", "vote_count.gte": "150", "vote_count.lte": "1500"]),
             Shelf(title: "All-time best", path: "\(kind)/top_rated"),
@@ -164,45 +196,45 @@ struct DiscoverView: View {
             if store.tmdbKey.isEmpty {
                 ContentUnavailableView("Add your TMDB key", systemImage: "key", description: Text("Paste it in Settings to start discovering."))
             } else {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 22) {
                     Picker("Type", selection: $kind) {
                         Text("Movies").tag("movie")
                         Text("Series").tag("tv")
                     }
                     .pickerStyle(.segmented)
                     .padding(.horizontal)
-                    Button { Task { await roll() } } label: {
-                        Label(rolling ? "Picking..." : "Surprise me", systemImage: "dice")
-                            .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+                    ShelfRow(shelf: Shelf(title: "Popular now", path: "\(kind)/popular"))
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHGrid(rows: [GridItem(.fixed(100), spacing: 12), GridItem(.fixed(100))], spacing: 12) {
+                            ForEach(genres, id: \.self) { GenreTile(shelf: $0) }
+                        }
+                        .padding(.horizontal)
                     }
-                    .buttonStyle(.glassProminent)
-                    .disabled(rolling)
-                    .padding(.horizontal)
-                    chips("Genres", genres)
-                    chips("Streaming on", services)
-                    Text("Streaming availability data from JustWatch.")
-                        .font(.caption2).foregroundStyle(.secondary).padding(.horizontal)
-                    chips("Decades", decades)
-                    chips("Around the world", world)
                     ForEach(shelves, id: \.self) { ShelfRow(shelf: $0) }
                 }
                 .padding(.vertical)
             }
         }
         .navigationTitle("Discover")
+        .toolbar {
+            if !store.tmdbKey.isEmpty {
+                Button("Surprise me", systemImage: "dice") { Task { await roll() } }
+                    .disabled(rolling)
+                Menu("Browse", systemImage: "line.3.horizontal.decrease") {
+                    submenu("Streaming on (JustWatch)", "play.tv", services)
+                    submenu("Decades", "calendar", decades)
+                    submenu("Around the world", "globe", world)
+                }
+            }
+        }
         .navigationDestination(item: $surprise) { DetailView(media: $0) }
+        .navigationDestination(item: $picked) { ShelfGrid(shelf: $0) }
     }
 
-    private func chips(_ title: String, _ list: [Shelf]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Heading(text: title)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack {
-                    ForEach(list, id: \.self) { shelf in
-                        NavigationLink(shelf.title) { ShelfGrid(shelf: shelf) }.buttonStyle(.glass)
-                    }
-                }
-                .padding(.horizontal)
+    private func submenu(_ title: String, _ icon: String, _ list: [Shelf]) -> some View {
+        Menu(title, systemImage: icon) {
+            ForEach(list, id: \.self) { shelf in
+                Button(shelf.title) { picked = shelf }
             }
         }
     }

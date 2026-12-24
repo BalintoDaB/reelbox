@@ -18,6 +18,7 @@ let amber = Color(red: 1, green: 0.62, blue: 0.18)
             .environment(store)
             .preferredColorScheme(.dark)
             .tint(amber)
+            .modifier(AutoSync())
             .alert(store.message ?? "", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {}
         }
     }
@@ -316,7 +317,7 @@ struct ItemRow: View {
                         Text(title).foregroundStyle(.primary)
                         if let record, record.position > 5 {
                             ProgressView(value: record.fraction)
-                            Text("Resume at \(time(record.position)), watched \(time(record.watched))")
+                            Text("Resume at \(time(record.position)), watched \(time(Account.shared.watched(item.key)))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -380,6 +381,7 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var store = store
         Form {
+            AccountSection()
             Section("TMDB") {
                 SecureField("API key or read access token", text: $store.tmdbKey)
                 Text("This product uses the TMDB API but is not endorsed or certified by TMDB.").font(.caption).foregroundStyle(.secondary)
@@ -396,7 +398,7 @@ struct SettingsView: View {
                 Button("Add source") { store.sources.append(Source()) }
             }
             Section("Stats") {
-                LabeledContent("Total watch time", value: time(store.records.values.reduce(0) { $0 + $1.watched }))
+                LabeledContent("Total watch time", value: time(Account.shared.totalWatched))
             }
         }
         .navigationTitle("Settings")

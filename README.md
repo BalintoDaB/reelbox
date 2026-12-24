@@ -9,6 +9,7 @@ A dark SwiftUI player for iOS 26+. Search uses TMDB; playback uses only the sour
 - Continue watching, resume and watch time
 - Offline downloads (MP4/MOV and HLS)
 - AirPlay, including streams found inside web players
+- Optional account that syncs sources, My List, watch time and resume positions
 
 Streaming availability data is provided by JustWatch via TMDB.
 

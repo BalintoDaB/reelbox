@@ -12,12 +12,13 @@ let amber = Color(red: 1, green: 0.62, blue: 0.18)
                 Tab("Home", systemImage: "house") { NavigationStack { HomeView() } }
                 Tab("Discover", systemImage: "sparkles") { NavigationStack { DiscoverView() } }
                 Tab("Downloads", systemImage: "arrow.down.circle") { NavigationStack { DownloadsView() } }
-                Tab("Settings", systemImage: "gearshape") { NavigationStack { SettingsView() } }
+                Tab("Profile", systemImage: "person.crop.circle") { NavigationStack { ProfileView() } }
                 Tab(role: .search) { NavigationStack { SearchView() } }
             }
             .environment(store)
             .preferredColorScheme(.dark)
             .tint(amber)
+            .modifier(AutoSync())
             .alert(store.message ?? "", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {}
         }
     }
@@ -316,7 +317,7 @@ struct ItemRow: View {
                         Text(title).foregroundStyle(.primary)
                         if let record, record.position > 5 {
                             ProgressView(value: record.fraction)
-                            Text("Resume at \(time(record.position)), watched \(time(record.watched))")
+                            Text("Resume at \(time(record.position)), watched \(time(Account.shared.watched(item.key)))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -365,13 +366,183 @@ func time(_ seconds: Double) -> String {
 
 struct DownloadsView: View {
     @Environment(Store.self) private var store
+
     var body: some View {
         let list = store.records.values
             .filter { $0.localURL != nil || store.progress[$0.id] != nil }
             .sorted { $0.item.label.localizedStandardCompare($1.item.label) == .orderedAscending }
-        List(list) { ItemRow(item: $0.item, title: $0.item.label) }
-            .overlay { if list.isEmpty { ContentUnavailableView("No downloads", systemImage: "arrow.down.circle") } }
-            .navigationTitle("Downloads")
+        let completed = list.filter { $0.localURL != nil }.count
+        let active = list.count - completed
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("YOUR OFFLINE LIBRARY")
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .tracking(1.7)
+                        .foregroundStyle(amber)
+                    Text("Downloads")
+                        .font(.largeTitle.weight(.heavy))
+                        .fontWidth(.expanded)
+                    Text("Your favourites, ready whenever you are.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 12)
+
+                HStack(spacing: 10) {
+                    downloadStat(value: "\(completed)", title: "DOWNLOADED", icon: "checkmark.circle.fill")
+                    downloadStat(value: "\(active)", title: "IN PROGRESS", icon: "arrow.down.circle.fill")
+                    downloadStat(value: "\(list.count)", title: "TOTAL", icon: "film.stack")
+                }
+
+                if list.isEmpty {
+                    VStack(spacing: 14) {
+                        Image(systemName: "arrow.down.to.line.compact")
+                            .font(.system(size: 34, weight: .medium))
+                            .foregroundStyle(amber)
+                            .frame(width: 76, height: 76)
+                            .background(amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 24))
+                        Text("Nothing queued up")
+                            .font(.title3.weight(.bold))
+                        Text("Download a movie or episode from its detail page and it’ll be waiting here.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 38)
+                    .padding(.horizontal, 24)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 26))
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text("YOUR LIBRARY")
+                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .tracking(1.5)
+                                .foregroundStyle(amber)
+                            Spacer()
+                            Text("\(list.count) ITEMS")
+                                .font(.caption2.weight(.bold).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(list) { record in
+                            downloadCard(record)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 30)
+        }
+        .background { Ambient(url: list.first?.item.media.poster) }
+        .navigationTitle("Downloads")
+        .navigationBarTitleDisplayMode(.inline)
+        .animation(.smooth(duration: 0.25), value: list.count)
+    }
+
+    private func downloadStat(value: String, title: String, icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Image(systemName: icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(amber)
+            Text(value)
+                .font(.title2.weight(.heavy))
+                .fontWidth(.condensed)
+                .contentTransition(.numericText())
+            Text(title)
+                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .tracking(0.7)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(13)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 19))
+        .overlay(RoundedRectangle(cornerRadius: 19).strokeBorder(.white.opacity(0.1)))
+    }
+
+    private func downloadCard(_ record: Record) -> some View {
+        let progress = store.progress[record.id]
+        let isDownloaded = record.localURL != nil
+
+        return HStack(spacing: 13) {
+            Poster(media: record.item.media)
+                .frame(width: 68)
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: isDownloaded ? "checkmark.circle.fill" : "arrow.down.circle.fill")
+                        .font(.title3)
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(isDownloaded ? .green : amber, .black)
+                        .padding(4)
+                        .background(.black.opacity(0.75), in: Circle())
+                        .offset(x: 5, y: 5)
+                }
+
+            VStack(alignment: .leading, spacing: 7) {
+                Text(record.item.label)
+                    .font(.subheadline.weight(.bold))
+                    .lineLimit(2)
+                Text(record.item.media.year.isEmpty ? record.item.media.kind.uppercased() : record.item.media.year + " · " + record.item.media.kind.uppercased())
+                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                    .tracking(0.8)
+                    .foregroundStyle(.secondary)
+
+                if isDownloaded {
+                    Label("READY OFFLINE", systemImage: "checkmark.circle.fill")
+                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .tracking(0.6)
+                        .foregroundStyle(.green)
+                } else {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack {
+                            Text("DOWNLOADING")
+                                .font(.system(size: 9, weight: .bold, design: .rounded))
+                                .tracking(0.6)
+                                .foregroundStyle(amber)
+                            Spacer()
+                            Text("\(Int((progress ?? 0) * 100))%")
+                                .font(.caption2.monospacedDigit().weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        ProgressView(value: progress ?? 0)
+                            .tint(amber)
+                    }
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            if isDownloaded, let url = record.localURL {
+                Button {
+                    Player.shared.play(record.item, asset: AVURLAsset(url: url))
+                } label: {
+                    Image(systemName: "play.fill")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.black)
+                        .frame(width: 38, height: 38)
+                        .background(amber, in: Circle())
+                }
+                .buttonStyle(Press())
+                .accessibilityLabel("Play download")
+            }
+
+            Button(role: .destructive) {
+                Downloads.shared.remove(record.item)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 30, height: 30)
+                    .background(.white.opacity(0.07), in: Circle())
+            }
+            .buttonStyle(Press())
+            .accessibilityLabel(isDownloaded ? "Delete download" : "Cancel download")
+        }
+        .padding(12)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(.white.opacity(0.1)))
     }
 }
 
@@ -396,7 +567,7 @@ struct SettingsView: View {
                 Button("Add source") { store.sources.append(Source()) }
             }
             Section("Stats") {
-                LabeledContent("Total watch time", value: time(store.records.values.reduce(0) { $0 + $1.watched }))
+                LabeledContent("Total watch time", value: time(Account.shared.totalWatched))
             }
         }
         .navigationTitle("Settings")

@@ -488,17 +488,17 @@ struct ProfileView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
-                    sectionHeading("Your library", detail: "REELBOX SETUP")
+                    sectionHeading("App settings", detail: "REELBOX PREFERENCES")
                     HStack(spacing: 14) {
-                        Image(systemName: "play.rectangle.on.rectangle")
+                        Image(systemName: "gearshape.fill")
                             .font(.title2)
                             .foregroundStyle(amber)
                             .frame(width: 46, height: 46)
                             .background(amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Streaming sources")
+                            Text("TMDB, sources and playback")
                                 .font(.subheadline.weight(.semibold))
-                            Text(store.sources.isEmpty ? "Add a source to start watching" : "\(store.sources.count) source\(store.sources.count == 1 ? "" : "s") configured")
+                            Text(store.sources.isEmpty ? "Configure your library and preferences" : "\(store.sources.count) source\(store.sources.count == 1 ? "" : "s") configured · Manage settings")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

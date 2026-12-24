@@ -1,0 +1,48 @@
+name: Build Android TV APK
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/tv.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: tv-build
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+      - name: Create the signing key once, so updates install over each other
+        run: |
+          if [ ! -f android/reelbox.p12 ]; then
+            keytool -genkeypair -keystore android/reelbox.p12 -storetype PKCS12 -storepass reelbox -keypass reelbox -alias reelbox -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Reelbox
+            git config user.name github-actions
+            git config user.email github-actions@github.com
+            git add android/reelbox.p12
+            git commit -m "Add TV signing key"
+            git pull --rebase
+            git push
+          fi
+      - name: Build
+        working-directory: android
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -o pipefail
+          gradle assembleRelease 2>&1 | tee build.log || { grep -E '^e:|error:|What went wrong' -A2 build.log | head -20 | while read -r l; do echo "::error::$l"; done; exit 1; }
+          cp app/build/outputs/apk/release/app-release.apk ../ReelboxTV.apk
+      - name: Publish to the fixed "tv" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view tv >/dev/null 2>&1 || gh release create tv --title "Android TV" --notes "Latest Android TV build" --latest=false
+          gh release upload tv ReelboxTV.apk --clobber

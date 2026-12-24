@@ -10,6 +10,7 @@ let amber = Color(red: 1, green: 0.62, blue: 0.18)
         WindowGroup {
             TabView {
                 Tab("Home", systemImage: "house") { NavigationStack { HomeView() } }
+                Tab("Discover", systemImage: "sparkles") { NavigationStack { DiscoverView() } }
                 Tab("Downloads", systemImage: "arrow.down.circle") { NavigationStack { DownloadsView() } }
                 Tab("Settings", systemImage: "gearshape") { NavigationStack { SettingsView() } }
                 Tab(role: .search) { NavigationStack { SearchView() } }
@@ -169,6 +170,9 @@ struct HomeView: View {
     private var resume: [Record] {
         store.records.values.filter { $0.position > 5 && $0.fraction < 0.95 }.sorted { $0.updated > $1.updated }
     }
+    private var lastWatched: Media? {
+        store.records.values.filter { $0.position > 5 }.max { $0.updated < $1.updated }?.item.media
+    }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -195,6 +199,13 @@ struct HomeView: View {
                         }
                         .padding(.horizontal)
                     }
+                }
+                if !Watchlist.shared.items.isEmpty {
+                    Heading(text: "My List")
+                    PosterRow(items: Watchlist.shared.items)
+                }
+                if let last = lastWatched, !store.tmdbKey.isEmpty {
+                    ShelfRow(shelf: Shelf(title: "Because you watched \(last.label)", path: "\(last.kind)/\(last.id)/recommendations"))
                 }
                 if trending.count > 8 {
                     Heading(text: "Trending this week")
@@ -263,11 +274,18 @@ struct DetailView: View {
                                      title: "\(episode.episode_number). \(episode.name)"))
                     }
                 }
+                ShelfRow(shelf: Shelf(title: "More like this", path: "\(media.kind)/\(media.id)/recommendations"))
+                    .padding(.horizontal, -16)
             }
             .padding()
         }
         .background { Ambient(url: media.poster) }
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            Button("My List", systemImage: Watchlist.shared.contains(media) ? "bookmark.fill" : "bookmark") {
+                Watchlist.shared.toggle(media)
+            }
+        }
         .task {
             guard media.kind == "tv", seasons.isEmpty,
                   let show: Show = try? await TMDB.get("tv/\(media.id)") else { return }

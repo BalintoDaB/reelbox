@@ -4,9 +4,13 @@ A dark SwiftUI player for iOS 26+. Search uses TMDB; playback uses only the sour
 
 ## Features
 - Floating cover carousel with artwork-lit backgrounds and zoom transitions
+- Discover tab: genres, streaming services, decades, world cinema, hidden gems, top rated, coming soon and Surprise me
+- My List, More like this and Because you watched
 - Continue watching, resume and watch time
 - Offline downloads (MP4/MOV and HLS)
 - AirPlay, including streams found inside web players
+
+Streaming availability data is provided by JustWatch via TMDB.
 
 ## AirPlay
 Web-player streams often require Referer and Cookie headers that an Apple TV doesn't receive. Reelbox relays those streams through your phone and adds the headers.

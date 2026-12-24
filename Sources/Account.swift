@@ -412,3 +412,306 @@ struct SignInView: View {
         }
     }
 }
+
+
+struct ProfileView: View {
+    @Environment(Store.self) private var store
+
+    private var recent: [Record] {
+        store.records.values
+            .filter { $0.position > 5 && $0.fraction < 0.95 }
+            .sorted { $0.updated > $1.updated }
+    }
+
+    private var backdrop: URL? {
+        recent.first?.item.media.poster ?? Watchlist.shared.items.first?.poster
+    }
+
+    var body: some View {
+        let account = Account.shared
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                identityCard(account)
+
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                    statCard(value: time(account.totalWatched), title: "WATCH TIME", icon: "clock")
+                    statCard(value: "\(Watchlist.shared.items.count)", title: "MY LIST", icon: "bookmark")
+                    statCard(value: "\(store.sources.count)", title: "SOURCES", icon: "play.rectangle")
+                }
+
+                if !recent.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        sectionHeading("Pick up where you left off", detail: "CONTINUE WATCHING")
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(alignment: .top, spacing: 14) {
+                                ForEach(recent) { record in
+                                    MediaLink(media: record.item.media) {
+                                        VStack(alignment: .leading, spacing: 8) {
+                                            Poster(media: record.item.media)
+                                                .overlay(alignment: .bottom) {
+                                                    ProgressView(value: record.fraction)
+                                                        .tint(amber)
+                                                        .padding(.horizontal, 8)
+                                                        .padding(.bottom, 8)
+                                                }
+                                            Text(record.item.label)
+                                                .font(.caption.weight(.semibold))
+                                                .lineLimit(1)
+                                            Text("Resume at \(time(record.position))")
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .frame(width: 116)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 1)
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .firstTextBaseline) {
+                        sectionHeading("My List", detail: "SAVED FOR LATER")
+                        Spacer()
+                        Text("\(Watchlist.shared.items.count)")
+                            .font(.caption.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    if Watchlist.shared.items.isEmpty {
+                        emptyCard(icon: "bookmark", title: "Your watchlist is waiting", message: "Save films and series and they’ll show up here.")
+                    } else {
+                        PosterRow(items: Watchlist.shared.items)
+                            .padding(.horizontal, -16)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    sectionHeading("Your library", detail: "REELBOX SETUP")
+                    HStack(spacing: 14) {
+                        Image(systemName: "play.rectangle.on.rectangle")
+                            .font(.title2)
+                            .foregroundStyle(amber)
+                            .frame(width: 46, height: 46)
+                            .background(amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Streaming sources")
+                                .font(.subheadline.weight(.semibold))
+                            Text(store.sources.isEmpty ? "Add a source to start watching" : "\(store.sources.count) source\(store.sources.count == 1 ? "" : "s") configured")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        NavigationLink {
+                            SettingsView()
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 34, height: 34)
+                                .background(.white.opacity(0.07), in: Circle())
+                        }
+                    }
+                    .padding(15)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 22))
+                }
+
+                accountControls(account)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 28)
+        }
+        .background { Ambient(url: backdrop) }
+        .navigationTitle("Profile")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            if account.session != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await account.sync() }
+                    } label: {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                    }
+                    .accessibilityLabel("Sync now")
+                }
+            }
+        }
+    }
+
+    private func identityCard(_ account: Account) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle().fill(
+                        LinearGradient(colors: [amber, amber.opacity(0.55)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    )
+                    Text(account.session?.email.prefix(1).uppercased() ?? "R")
+                        .font(.title.weight(.heavy))
+                        .foregroundStyle(.black)
+                }
+                .frame(width: 58, height: 58)
+                .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1))
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(account.session?.email ?? "Welcome to Reelbox")
+                        .font(.headline.weight(.bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(account.session == nil ? .white.opacity(0.35) : Color.green)
+                            .frame(width: 6, height: 6)
+                        Text(account.session == nil ? "GUEST PROFILE" : "REELBOX MEMBER")
+                            .font(.caption2.weight(.bold))
+                            .tracking(1.1)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+
+            Rectangle().fill(.white.opacity(0.12)).frame(height: 1)
+
+            if account.session == nil {
+                Text("Your films, watch progress and sources — together on every device.")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.72))
+                NavigationLink {
+                    SignInView()
+                } label: {
+                    Label("Sign in or create account", systemImage: "arrow.right")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(amber, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(Press())
+            } else {
+                HStack {
+                    Label("Cloud sync", systemImage: "checkmark.icloud")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text(account.lastSync.map { $0.formatted(date: .omitted, time: .shortened) } ?? "Ready to sync")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(18)
+        .background {
+            RoundedRectangle(cornerRadius: 26)
+                .fill(.ultraThinMaterial)
+                .overlay(alignment: .topTrailing) {
+                    Circle()
+                        .fill(amber.opacity(0.16))
+                        .frame(width: 150, height: 150)
+                        .blur(radius: 35)
+                        .offset(x: 35, y: -65)
+                        .allowsHitTesting(false)
+                }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(.white.opacity(0.14)))
+    }
+
+    private func statCard(value: String, title: String, icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Image(systemName: icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(amber)
+            Text(value)
+                .font(.headline.weight(.heavy))
+                .fontWidth(.condensed)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .contentTransition(.numericText())
+            Text(title)
+                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .tracking(0.8)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(13)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 19))
+        .overlay(RoundedRectangle(cornerRadius: 19).strokeBorder(.white.opacity(0.1)))
+    }
+
+    private func sectionHeading(_ title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(detail)
+                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .tracking(1.5)
+                .foregroundStyle(amber)
+            Text(title)
+                .font(.title3.weight(.heavy))
+                .fontWidth(.expanded)
+        }
+    }
+
+    private func emptyCard(icon: String, title: String, message: String) -> some View {
+        HStack(spacing: 13) {
+            Image(systemName: icon)
+                .font(.title2)
+                .foregroundStyle(amber)
+                .frame(width: 44, height: 44)
+                .background(amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(message).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(15)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+    }
+
+    private func accountControls(_ account: Account) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeading("Account", detail: "PREFERENCES")
+            if account.session != nil {
+                VStack(spacing: 0) {
+                    HStack {
+                        Label("Last synced", systemImage: "icloud")
+                            .font(.subheadline)
+                        Spacer()
+                        Text(account.lastSync?.formatted(date: .abbreviated, time: .shortened) ?? "Not synced yet")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(15)
+                    if let status = account.status {
+                        Divider().overlay(.white.opacity(0.12))
+                        Text(status)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(15)
+                    }
+                }
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+                .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.white.opacity(0.1)))
+
+                Button(role: .destructive) {
+                    Task { await account.signOut() }
+                } label: {
+                    Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity)
+                        .padding(15)
+                        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+                }
+                .buttonStyle(Press())
+            } else {
+                Text("Reelbox works great without an account. Sign in whenever you want to sync your library.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 2)
+            }
+        }
+    }
+}

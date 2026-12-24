@@ -13,6 +13,11 @@ A dark SwiftUI player for iOS 26+. Search uses TMDB; playback uses only the sour
 
 Streaming availability data is provided by JustWatch via TMDB.
 
+## Android TV
+In AFTVnews Downloader, enter `https://github.com/BalintoDaB/reelbox/releases/download/tv/ReelboxTV.apk`.
+
+Sign in on the iPhone app, then scan the TV's QR code with the camera, or open Profile, Connect a TV, and type the code. Sources, My List, progress, watch time and the TMDB key sync. There are no downloads on TV.
+
 ## AirPlay
 Web-player streams often require Referer and Cookie headers that an Apple TV doesn't receive. Reelbox relays those streams through your phone and adds the headers.
 

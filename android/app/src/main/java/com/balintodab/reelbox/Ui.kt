@@ -66,7 +66,7 @@ fun Modifier.tv(key: String, auto: Boolean = false, radius: Dp = 18.dp, onFocus:
         .focusRequester(requester)
         .onFocusChanged {
             focused = it.isFocused
-            if (it.isFocused) { Nav.focus[screen] = key; onFocus() }
+            if (it.isFocused) { if (!key.startsWith("tab-")) Nav.focus[screen] = key; onFocus() }
         }
         .clickable(onClick = onClick)
 }

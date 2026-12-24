@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -169,14 +170,13 @@ fun Home() {
 
 @Composable
 fun Carousel(items: List<Media>, focus: Media?, onFocus: (Media) -> Unit) {
-    val bob by androidx.compose.animation.core.rememberInfiniteTransition(label = "bob").animateValue(
-        (-5).dp, 5.dp, androidx.compose.animation.core.Dp.VectorConverter,
-        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(2600), androidx.compose.animation.core.RepeatMode.Reverse), label = "bob")
+    val bob by rememberInfiniteTransition(label = "bob").animateFloat(
+        -5f, 5f, infiniteRepeatable(tween(2600), RepeatMode.Reverse), label = "bob")
     val centre = items.indexOf(focus)
     LazyRow(contentPadding = PaddingValues(horizontal = 40.dp, vertical = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         itemsIndexed(items) { index, media ->
             val side = (index - centre).coerceIn(-1, 1)
-            Box(Modifier.offset(y = bob).width(if (side == 0) 140.dp else 112.dp)
+            Box(Modifier.offset(y = bob.dp).width(if (side == 0) 140.dp else 112.dp)
                 .graphicsLayerTilt(side * -28f)
                 .tv("hero-${media.key}", onFocus = { onFocus(media) }) { Nav.open(Screen.Detail(media)) }) {
                 Poster(media)

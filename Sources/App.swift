@@ -19,6 +19,7 @@ let amber = Color(red: 1, green: 0.62, blue: 0.18)
             .preferredColorScheme(.dark)
             .tint(amber)
             .modifier(AutoSync())
+            .modifier(TVLink())
             .alert(store.message ?? "", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {}
         }
     }

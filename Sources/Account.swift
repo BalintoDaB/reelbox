@@ -44,6 +44,7 @@ private struct Base: Codable {
     var watched: [String: Double] = [:]
     var sources: String?
     var watchlist: String?
+    var tmdb: String?
 }
 
 private struct APIError: LocalizedError {
@@ -75,7 +76,7 @@ private func send(_ path: String, method: String = "GET", body: Data? = nil,
     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
     guard (200..<300).contains(status) else {
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        let message = ["msg", "error_description", "message"].compactMap { json?[$0] as? String }.first
+        let message = ["msg", "error_description", "message", "error"].compactMap { json?[$0] as? String }.first
         throw APIError(status: status, message: message ?? "Server error \(status)")
     }
     return data
@@ -202,6 +203,11 @@ private enum Keychain {
         return session?.access
     }
 
+    func tv(_ body: [String: String]) async throws -> Data {
+        guard let token = try await accessToken() else { throw APIError(status: 401, message: "Sign in first.") }
+        return try await send("/functions/v1/reelbox-tv", method: "POST", body: Data(encode(body).utf8), token: token)
+    }
+
     // MARK: Sync
 
     /// Callers share one run, so two syncs never overlap.
@@ -306,6 +312,15 @@ private enum Keychain {
         }
         if saved.push { upload("watchlist", "all", encode(saved.value), now) }
         base.watchlist = encode(list.items)
+
+        // TMDB key, so a TV never has to type it.
+        let remoteKey = rows.first { $0.kind == "settings" && $0.key == "tmdb" }?.data
+        if let remoteKey, !remoteKey.isEmpty, store.tmdbKey.isEmpty || store.tmdbKey == base.tmdb {
+            store.tmdbKey = remoteKey
+        } else if !store.tmdbKey.isEmpty, store.tmdbKey != remoteKey {
+            upload("settings", "tmdb", store.tmdbKey, now)
+        }
+        base.tmdb = store.tmdbKey
 
         return (push, base)
     }
@@ -694,6 +709,15 @@ struct ProfileView: View {
                 }
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
                 .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.white.opacity(0.1)))
+
+                NavigationLink { TVPairView() } label: {
+                    Label("Connect a TV", systemImage: "tv")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(15)
+                        .background(amber.opacity(0.18), in: RoundedRectangle(cornerRadius: 16))
+                }
+                .buttonStyle(Press())
 
                 Button(role: .destructive) {
                     Task { await account.signOut() }

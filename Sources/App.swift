@@ -255,9 +255,7 @@ struct DetailView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
-                Poster(media: media)
-                    .frame(height: 330)
-                    .shadow(color: amber.opacity(0.35), radius: 30, y: 12)
+                TiltPoster(media: media)
                     .frame(maxWidth: .infinity)
                 Text(media.label).font(.title.weight(.heavy)).fontWidth(.expanded)
                 Text(media.year).foregroundStyle(.secondary)

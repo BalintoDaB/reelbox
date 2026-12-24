@@ -46,3 +46,4 @@ jobs:
         run: |
           gh release view tv >/dev/null 2>&1 || gh release create tv --title "Android TV" --notes "Latest Android TV build" --latest=false
           gh release upload tv ReelboxTV.apk --clobber
+# The APK link stays the same across builds.

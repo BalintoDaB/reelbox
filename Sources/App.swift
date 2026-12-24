@@ -12,6 +12,7 @@ let amber = Color(red: 1, green: 0.62, blue: 0.18)
                 Tab("Home", systemImage: "house") { NavigationStack { HomeView() } }
                 Tab("Discover", systemImage: "sparkles") { NavigationStack { DiscoverView() } }
                 Tab("Downloads", systemImage: "arrow.down.circle") { NavigationStack { DownloadsView() } }
+                Tab("Profile", systemImage: "person.crop.circle") { NavigationStack { ProfileView() } }
                 Tab("Settings", systemImage: "gearshape") { NavigationStack { SettingsView() } }
                 Tab(role: .search) { NavigationStack { SearchView() } }
             }
@@ -381,7 +382,6 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var store = store
         Form {
-            AccountSection()
             Section("TMDB") {
                 SecureField("API key or read access token", text: $store.tmdbKey)
                 Text("This product uses the TMDB API but is not endorsed or certified by TMDB.").font(.caption).foregroundStyle(.secondary)

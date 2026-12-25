@@ -1,0 +1,101 @@
+name: One-off patch
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/patch.yml]
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cat > /tmp/e.py <<'EOF'
+          p='Sources/App.swift'; s=open(p).read()
+          def rep(a,b):
+              global s
+              assert s.count(a)==1,a; s=s.replace(a,b)
+          rep('''    var body: some View {
+                  Color.black
+                      .overlay {
+                          AsyncImage(url: url''','''    private let base = Color(red: 0.07, green: 0.06, blue: 0.09)
+              var body: some View {
+                  base
+                      // A warm glow, so screens without artwork are never flat black.
+                      .overlay {
+                          RadialGradient(colors: [amber.opacity(0.28), .clear], center: .topTrailing, startRadius: 0, endRadius: 520)
+                      }
+                      .overlay {
+                          RadialGradient(colors: [Color(red: 0.42, green: 0.2, blue: 0.55).opacity(0.25), .clear], center: .leading, startRadius: 0, endRadius: 460)
+                      }
+                      .overlay {
+                          AsyncImage(url: url''')
+          rep('colors: [.clear, .black], startPoint: .center','colors: [.clear, base.opacity(0.92)], startPoint: .center')
+          a=s.index('struct SearchView: View {'); b=s.index('struct DetailView: View {')
+          s=s[:a]+'''struct SearchView: View {
+              @Environment(Store.self) private var store
+              @State private var query = ""
+              @State private var results: [Media] = []
+              @State private var trending: [Media] = []
+              @State private var searched = ""
+              var body: some View {
+                  ScrollView {
+                      VStack(alignment: .leading, spacing: 14) {
+                          if store.tmdbKey.isEmpty {
+                              ContentUnavailableView("Add your TMDB key", systemImage: "key", description: Text("Paste it in Settings to start searching."))
+                          } else if query.isEmpty {
+                              // Something to browse before typing.
+                              if !trending.isEmpty {
+                                  Heading(text: "Trending today")
+                                  MediaGrid(items: trending)
+                              }
+                          } else if results.isEmpty && searched == query {
+                              ContentUnavailableView.search(text: query)
+                          } else {
+                              MediaGrid(items: results)
+                          }
+                      }
+                      .padding(.vertical)
+                  }
+                  .background { Ambient(url: (query.isEmpty ? trending : results).first?.poster) }
+                  .navigationTitle("Search")
+                  .searchable(text: $query, prompt: "Movies and series")
+                  .task(id: store.tmdbKey) {
+                      guard !store.tmdbKey.isEmpty else { return }
+                      trending = (try? await TMDB.list("trending/all/day")) ?? []
+                  }
+                  .task(id: query) {
+                      guard !query.isEmpty else { results = []; searched = ""; return }
+                      try? await Task.sleep(for: .milliseconds(350))
+                      guard !Task.isCancelled else { return }
+                      if let found = try? await TMDB.list("search/multi", query: ["query": query]) {
+                          withAnimation(.smooth) { results = found; searched = query }
+                      }
+                  }
+              }
+          }
+
+          '''+s[b:]
+          open(p,'w').write(s)
+          p='Sources/Discover.swift'; s=open(p).read()
+          rep('''    @State private var rolling = false
+          ''','''    @State private var rolling = false
+              @State private var backdrop: URL?
+          ''')
+          rep('''        .navigationTitle("Discover")
+          ''','''        .background { Ambient(url: backdrop) }
+                  .navigationTitle("Discover")
+                  .task(id: kind + store.tmdbKey) {
+                      guard !store.tmdbKey.isEmpty else { return }
+                      let popular = (try? await TMDB.list("\\(kind)/popular")) ?? []
+                      backdrop = popular.first?.poster
+                  }
+          ''')
+          open(p,'w').write(s)
+          EOF
+          python3 /tmp/e.py
+          git config user.name Balinto
+          git config user.email balintm2006@gmail.com
+          git commit -am "Give Discover and Search the same artwork-lit background as Home"
+          git push

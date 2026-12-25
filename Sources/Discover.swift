@@ -143,6 +143,7 @@ struct DiscoverView: View {
     @State private var surprise: Media?
     @State private var picked: Shelf?
     @State private var rolling = false
+    @State private var backdrop: URL?
 
     private var isMovie: Bool { kind == "movie" }
     private var dateKey: String { isMovie ? "primary_release_date" : "first_air_date" }
@@ -215,7 +216,13 @@ struct DiscoverView: View {
                 .padding(.vertical)
             }
         }
+        .background { Ambient(url: backdrop) }
         .navigationTitle("Discover")
+        .task(id: kind + store.tmdbKey) {
+            guard !store.tmdbKey.isEmpty else { return }
+            let popular = (try? await TMDB.list("\(kind)/popular")) ?? []
+            backdrop = popular.first?.poster
+        }
         .toolbar {
             if !store.tmdbKey.isEmpty {
                 Button("Surprise me", systemImage: "dice") { Task { await roll() } }

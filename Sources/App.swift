@@ -28,8 +28,16 @@ let amber = Color(red: 1, green: 0.62, blue: 0.18)
 /// Blurred artwork that lights the screen behind the content.
 struct Ambient: View {
     let url: URL?
+    private let base = Color(red: 0.07, green: 0.06, blue: 0.09)
     var body: some View {
-        Color.black
+        base
+            // A warm glow, so screens without artwork are never flat black.
+            .overlay {
+                RadialGradient(colors: [amber.opacity(0.28), .clear], center: .topTrailing, startRadius: 0, endRadius: 520)
+            }
+            .overlay {
+                RadialGradient(colors: [Color(red: 0.42, green: 0.2, blue: 0.55).opacity(0.25), .clear], center: .leading, startRadius: 0, endRadius: 460)
+            }
             .overlay {
                 AsyncImage(url: url, transaction: Transaction(animation: .smooth(duration: 0.8))) { phase in
                     if let image = phase.image {
@@ -40,7 +48,7 @@ struct Ambient: View {
                 .transition(.opacity)
             }
             .clipped()
-            .overlay(LinearGradient(colors: [.clear, .black], startPoint: .center, endPoint: .bottom))
+            .overlay(LinearGradient(colors: [.clear, base.opacity(0.92)], startPoint: .center, endPoint: .bottom))
             .ignoresSafeArea()
             .animation(.smooth(duration: 0.8), value: url)
     }
@@ -231,21 +239,45 @@ struct HomeView: View {
 }
 
 struct SearchView: View {
+    @Environment(Store.self) private var store
     @State private var query = ""
     @State private var results: [Media] = []
+    @State private var trending: [Media] = []
+    @State private var searched = ""
     var body: some View {
-        ScrollView { MediaGrid(items: results) }
-            .background { Ambient(url: results.first?.poster) }
-            .navigationTitle("Search")
-            .searchable(text: $query, prompt: "Movies and series")
-            .task(id: query) {
-                guard !query.isEmpty else { results = []; return }
-                try? await Task.sleep(for: .milliseconds(350))
-                guard !Task.isCancelled else { return }
-                if let found = try? await TMDB.list("search/multi", query: ["query": query]) {
-                    withAnimation(.smooth) { results = found }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if store.tmdbKey.isEmpty {
+                    ContentUnavailableView("Add your TMDB key", systemImage: "key", description: Text("Paste it in Settings to start searching."))
+                } else if query.isEmpty {
+                    // Something to browse before typing.
+                    if !trending.isEmpty {
+                        Heading(text: "Trending today")
+                        MediaGrid(items: trending)
+                    }
+                } else if results.isEmpty && searched == query {
+                    ContentUnavailableView.search(text: query)
+                } else {
+                    MediaGrid(items: results)
                 }
             }
+            .padding(.vertical)
+        }
+        .background { Ambient(url: (query.isEmpty ? trending : results).first?.poster) }
+        .navigationTitle("Search")
+        .searchable(text: $query, prompt: "Movies and series")
+        .task(id: store.tmdbKey) {
+            guard !store.tmdbKey.isEmpty else { return }
+            trending = (try? await TMDB.list("trending/all/day")) ?? []
+        }
+        .task(id: query) {
+            guard !query.isEmpty else { results = []; searched = ""; return }
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            if let found = try? await TMDB.list("search/multi", query: ["query": query]) {
+                withAnimation(.smooth) { results = found; searched = query }
+            }
+        }
     }
 }
 

@@ -22,7 +22,7 @@ A dark, cinematic movie and series player for iPhone, iPad and Android TV.
 <img src="docs/screenshots/IMG_3946.png" width="30%" alt="Discover tab">
 
 <img src="docs/screenshots/IMG_3947.png" width="30%" alt="Offline downloads">&nbsp;
-<img src="docs/screenshots/IMG_3948.png" width="30%" alt="Profile with watch stats and cloud sync">
+<img src="docs/screenshots/IMG_3949.png" width="30%" alt="Profile with watch stats and cloud sync">
 
 </div>
 

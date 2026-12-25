@@ -1,0 +1,22 @@
+name: One-off patch
+on:
+  push:
+    branches: [main]
+    paths: ['.github/group.py']
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: |
+          python3 .github/group.py
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git rm -q .github/group.py
+          git commit -am "Group downloads by movies and series, add TV download code"
+          git pull --rebase
+          git push
